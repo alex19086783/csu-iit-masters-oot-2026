@@ -8,6 +8,8 @@ import ru.csu.iit.master2026.oot.hw01orderflow.domain.CustomerId;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.Email;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.ExpressDelivery;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.Order;
+import ru.csu.iit.master2026.oot.hw01orderflow.domain.Pickup;
+import ru.csu.iit.master2026.oot.hw01orderflow.domain.SameDayDelivery;
 import ru.csu.iit.master2026.oot.hw01orderflow.infra.InMemoryOrderRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,13 +17,13 @@ import static ru.csu.iit.master2026.oot.hw01orderflow.domain.Money.rubles;
 
 class SalesReportTest {
 
+    private final Customer anna = new Customer(new CustomerId("c-1"), "Анна",
+            new Email("anna@example.ru"), "+79000000001");
     private final InMemoryOrderRepository repository = new InMemoryOrderRepository();
+    private final PlaceOrder placeOrder = new PlaceOrder(repository, new RecordingNotifier());
 
     @BeforeEach
     void twoOrders() {
-        Customer anna = new Customer(new CustomerId("c-1"), "Анна",
-                new Email("anna@example.ru"), "+79000000001");
-        PlaceOrder placeOrder = new PlaceOrder(repository, new RecordingNotifier());
         Order paid = placeOrder.place(Order.builder()
                 .customer(anna)
                 .item("Ноутбук", 1, rubles(64990))
@@ -31,6 +33,16 @@ class SalesReportTest {
                 .customer(anna)
                 .item("Кружка", 1, rubles(350))
                 .delivery(new CourierDelivery()));
+    }
+
+    @Test
+    void отчёт_считает_оба_экспресс_тарифа() {
+        placeOrder.place(Order.builder().customer(anna).item("Книга", 1, rubles(350))
+                .delivery(new SameDayDelivery()));
+        placeOrder.place(Order.builder().customer(anna).item("Кружка", 1, rubles(350))
+                .delivery(new Pickup()));
+
+        assertThat(new TextSalesReport(repository).render()).contains("Заказов: 4, экспресс: 2,");
     }
 
     @Test

@@ -1,17 +1,21 @@
 package ru.csu.iit.master2026.oot.hw01orderflow.app;
 
 import org.junit.jupiter.api.Test;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.CourierDelivery;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.Customer;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.CustomerId;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.Email;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.ExpressDelivery;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.Order;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.OrderItem;
-import ru.csu.iit.master2026.oot.hw01orderflow.domain.OrderStatus;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import ru.csu.iit.master2026.oot.hw01orderflow.domain.*;
+import ru.csu.iit.master2026.oot.hw01orderflow.infra.ConsoleNotifier;
 import ru.csu.iit.master2026.oot.hw01orderflow.infra.InMemoryOrderRepository;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,13 +33,40 @@ class OrderScenariosTest {
     private final PayOrder payOrder = new PayOrder(repository, notifier);
     private final CancelOrder cancelOrder = new CancelOrder(repository, notifier);
 
-    @Test
-    void заказ_сохранён_и_клиент_уведомлён() {
-        Order order = placeOrder.place(
-                Order.builder().customer(anna).items(laptop).delivery(new ExpressDelivery()));
+    private static Order captureConsoleOutput(ByteArrayOutputStream output, Supplier<Order> action) {
+        PrintStream originalOut = System.out;
+
+        try (PrintStream capturedOut = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            System.setOut(capturedOut);
+            return action.get();
+        } finally {
+            System.setOut(originalOut);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("deliveriesTypes")
+    @ResourceLock(Resources.SYSTEM_OUT)
+    void заказ_сохранён_и_клиент_уведомлён(
+            DeliveryTariff tariff, String expectedTotal, String deliveryText) {
+        PlaceOrder consolePlaceOrder = new PlaceOrder(repository, new ConsoleNotifier());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        Order order = captureConsoleOutput(output, () -> consolePlaceOrder.place(
+                Order.builder().customer(anna).items(laptop).delivery(tariff)));
 
         assertThat(repository.find(order.id())).contains(order);
-        assertThat(notifier.events).containsExactly("placed ORD-1");
+        assertThat(output.toString(StandardCharsets.UTF_8).lines().toList()).containsExactly(
+                "[SMS +79000000001] Анна, заказ ORD-1 принят. Сумма: "
+                        + expectedTotal + " руб." + deliveryText);
+    }
+
+    static Stream<Arguments> deliveriesTypes() {
+        return Stream.of(
+                Arguments.of(new CourierDelivery(), "64990.00", ""),
+                Arguments.of(new Pickup(), "64990.00", ""),
+                Arguments.of(new ExpressDelivery(), "65490.00", " Экспресс-доставка: привезём завтра."),
+                Arguments.of(new SameDayDelivery(), "65890.00", " Экспресс-доставка: привезём сегодня."));
     }
 
     @Test
