@@ -2,15 +2,22 @@ package ru.csu.iit.master2026.oot.hw01orderflow.app;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.CourierDelivery;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.Customer;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.CustomerId;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.Email;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.ExpressDelivery;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.Order;
+import ru.csu.iit.master2026.oot.hw01orderflow.domain.OrderId;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.Pickup;
 import ru.csu.iit.master2026.oot.hw01orderflow.domain.SameDayDelivery;
 import ru.csu.iit.master2026.oot.hw01orderflow.infra.InMemoryOrderRepository;
+
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static ru.csu.iit.master2026.oot.hw01orderflow.domain.Money.rubles;
@@ -61,5 +68,62 @@ class SalesReportTest {
                 ORD-2;NEW;65000
                 TOTAL;2;6549000
                 """);
+    }
+
+    @Test
+    void один_скелет_html() {
+        assertThat(new HtmlSalesReport(repository).render()).isEqualTo("""
+                <table>
+                <tr><th>id</th><th>status</th><th>total</th></tr>
+                <tr><td>ORD-1</td><td>PAID</td><td>65490.00 руб.</td></tr>
+                <tr><td>ORD-2</td><td>NEW</td><td>650.00 руб.</td></tr>
+                <tr><td colspan="2">Заказов: 2, экспресс: 1, крупнейший: ORD-1</td><td>65490.00 руб.</td></tr>
+                </table>
+                """);
+    }
+
+    @ParameterizedTest
+    @MethodSource("reportFormats")
+    void отчёт_совпадает_при_повторном_вызове(
+            String format, Function<OrderRepository, SalesReport> createReport, String expected) {
+        Order shipped = placeOrder.place(Order.builder().customer(anna).item("Кружка", 2, rubles(350))
+                .delivery(new Pickup()));
+        shipped.pay();
+        shipped.ship();
+        SalesReport report = createReport.apply(repository);
+
+        String rendered = report.render();
+
+        assertThat(rendered).isEqualTo(expected);
+        assertThat(report.render()).isEqualTo(rendered);
+    }
+
+    static Stream<Arguments> reportFormats() {
+        Function<OrderRepository, SalesReport> html = HtmlSalesReport::new;
+        Function<OrderRepository, SalesReport> text = TextSalesReport::new;
+        Function<OrderRepository, SalesReport> csv = CsvSalesReport::new;
+
+        return Stream.of(
+                Arguments.of("Текст", text, """
+                        ORD-1  PAID      65490.00 руб.
+                        ORD-2  NEW       650.00 руб.
+                        ORD-3  SHIPPED   700.00 руб.
+                        Заказов: 3, экспресс: 1, выручка: 66190.00 руб., крупнейший: ORD-1"""),
+                Arguments.of("CSV", csv, """
+                        id;status;total_kopecks
+                        ORD-1;PAID;6549000
+                        ORD-2;NEW;65000
+                        ORD-3;SHIPPED;70000
+                        TOTAL;3;6619000
+                        """),
+                Arguments.of("HTML", html, """
+                        <table>
+                        <tr><th>id</th><th>status</th><th>total</th></tr>
+                        <tr><td>ORD-1</td><td>PAID</td><td>65490.00 руб.</td></tr>
+                        <tr><td>ORD-2</td><td>NEW</td><td>650.00 руб.</td></tr>
+                        <tr><td>ORD-3</td><td>SHIPPED</td><td>700.00 руб.</td></tr>
+                        <tr><td colspan="2">Заказов: 3, экспресс: 1, крупнейший: ORD-1</td><td>66190.00 руб.</td></tr>
+                        </table>
+                        """));
     }
 }
