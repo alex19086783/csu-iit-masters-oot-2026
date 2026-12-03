@@ -3,7 +3,8 @@ package ru.csu.iit.master2026.oot.hw01orderflow.domain;
 /**
  * Статус заказа. Паттерн «Состояние»: каждый статус сам знает, куда из него можно перейти.
  *
- * <p>Переходы: NEW → PAID → SHIPPED; NEW и PAID → CANCELLED. Остальное — исключение.
+ * <p>Оплаченный заказ можно отправить сразу или после сборки. Отмена допустима
+ * из NEW, PAID и ASSEMBLING.
  */
 public enum OrderStatus {
 
@@ -21,6 +22,11 @@ public enum OrderStatus {
 
     PAID {
         @Override
+        OrderStatus assemble() {
+            return ASSEMBLING;
+        }
+
+        @Override
         OrderStatus ship() {
             return SHIPPED;
         }
@@ -33,6 +39,28 @@ public enum OrderStatus {
         @Override
         public boolean paid() {
             return true;
+        }
+    },
+
+    ASSEMBLING {
+        @Override
+        OrderStatus ship() {
+            return SHIPPED;
+        }
+
+        @Override
+        OrderStatus cancel() {
+            return CANCELLED;
+        }
+
+        @Override
+        public boolean paid() {
+            return true;
+        }
+
+        @Override
+        Money refundOnCancel(Money total) {
+            return total.minus(total.percent(5));
         }
     },
 
@@ -50,12 +78,20 @@ public enum OrderStatus {
         throw forbidden("оплатить");
     }
 
+    OrderStatus assemble() {
+        throw forbidden("собрать");
+    }
+
     OrderStatus ship() {
         throw forbidden("отправить");
     }
 
     OrderStatus cancel() {
         throw forbidden("отменить");
+    }
+
+    Money refundOnCancel(Money total) {
+        return total;
     }
 
     /** Деньги за заказ получены. */

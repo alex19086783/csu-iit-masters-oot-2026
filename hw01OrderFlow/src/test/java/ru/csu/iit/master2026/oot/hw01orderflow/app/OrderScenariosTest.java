@@ -90,4 +90,33 @@ class OrderScenariosTest {
         assertThat(notifier.events).containsExactly(
                 "placed ORD-1", "paid ORD-1", "cancelled ORD-1 refund 64990.00 руб.");
     }
+
+    @Test
+    void отмена_заказа_на_сборке_удерживает_пять_процентов() {
+        Order order = placeOrder.place(Order.builder().customer(anna).item("Кружка", 1, rubles(350))
+                .delivery(new CourierDelivery()));
+        payOrder.pay(order.id(), rubles(650));
+        order.assemble();
+
+        cancelOrder.cancel(order.id());
+
+        assertThat(repository.find(order.id()).orElseThrow().status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(notifier.events).containsExactly(
+                "placed ORD-1", "paid ORD-1", "cancelled ORD-1 refund 617.50 руб.");
+        assertThatThrownBy(order::assemble).isInstanceOf(IllegalStateException.class);
+        assertThat(order.status()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void запрещённая_отмена_не_меняет_заказ_и_не_уведомляет_клиента() {
+        Order order = placeOrder.place(
+                Order.builder().customer(anna).items(laptop).delivery(new CourierDelivery()));
+        payOrder.pay(order.id(), rubles(64990));
+        order.ship();
+
+        assertThatThrownBy(() -> cancelOrder.cancel(order.id())).isInstanceOf(IllegalStateException.class);
+
+        assertThat(order.status()).isEqualTo(OrderStatus.SHIPPED);
+        assertThat(notifier.events).containsExactly("placed ORD-1", "paid ORD-1");
+    }
 }

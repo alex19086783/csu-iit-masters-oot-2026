@@ -24,6 +24,10 @@ import static ru.csu.iit.master2026.oot.hw01orderflow.domain.Money.rubles;
 
 class SalesReportTest {
 
+    private static final Function<OrderRepository, SalesReport> TEXT = TextSalesReport::new;
+    private static final Function<OrderRepository, SalesReport> CSV = CsvSalesReport::new;
+    private static final Function<OrderRepository, SalesReport> HTML = HtmlSalesReport::new;
+
     private final Customer anna = new Customer(new CustomerId("c-1"), "Анна",
             new Email("anna@example.ru"), "+79000000001");
     private final InMemoryOrderRepository repository = new InMemoryOrderRepository();
@@ -42,14 +46,44 @@ class SalesReportTest {
                 .delivery(new CourierDelivery()));
     }
 
-    @Test
-    void отчёт_считает_оба_экспресс_тарифа() {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("reportsWithBothExpressTariffs")
+    void отчёт_считает_оба_экспресс_тарифа(
+            String format, Function<OrderRepository, SalesReport> createReport, String expected) {
         placeOrder.place(Order.builder().customer(anna).item("Книга", 1, rubles(350))
                 .delivery(new SameDayDelivery()));
         placeOrder.place(Order.builder().customer(anna).item("Кружка", 1, rubles(350))
                 .delivery(new Pickup()));
 
-        assertThat(new TextSalesReport(repository).render()).contains("Заказов: 4, экспресс: 2,");
+        assertThat(createReport.apply(repository).render()).isEqualTo(expected);
+    }
+
+    static Stream<Arguments> reportsWithBothExpressTariffs() {
+        return Stream.of(
+                Arguments.of("Текст", TEXT, """
+                        ORD-1  PAID      65490.00 руб.
+                        ORD-2  NEW       650.00 руб.
+                        ORD-3  NEW       1250.00 руб.
+                        ORD-4  NEW       350.00 руб.
+                        Заказов: 4, экспресс: 2, выручка: 65490.00 руб., крупнейший: ORD-1"""),
+                Arguments.of("CSV", CSV, """
+                        id;status;total_kopecks
+                        ORD-1;PAID;6549000
+                        ORD-2;NEW;65000
+                        ORD-3;NEW;125000
+                        ORD-4;NEW;35000
+                        TOTAL;4;6549000
+                        """),
+                Arguments.of("HTML", HTML, """
+                        <table>
+                        <tr><th>id</th><th>status</th><th>total</th></tr>
+                        <tr><td>ORD-1</td><td>PAID</td><td>65490.00 руб.</td></tr>
+                        <tr><td>ORD-2</td><td>NEW</td><td>650.00 руб.</td></tr>
+                        <tr><td>ORD-3</td><td>NEW</td><td>1250.00 руб.</td></tr>
+                        <tr><td>ORD-4</td><td>NEW</td><td>350.00 руб.</td></tr>
+                        <tr><td colspan="2">Заказов: 4, экспресс: 2, крупнейший: ORD-1</td><td>65490.00 руб.</td></tr>
+                        </table>
+                        """));
     }
 
     @Test
@@ -82,6 +116,43 @@ class SalesReportTest {
                 """);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("reportsWithAssemblingOrder")
+    void отчёт_учитывает_заказ_на_сборке_в_выручке(
+            String format, Function<OrderRepository, SalesReport> createReport, String expected) {
+        Order assembling = placeOrder.place(Order.builder().customer(anna).item("Кружка", 2, rubles(350))
+                .delivery(new Pickup()));
+        assembling.pay();
+        assembling.assemble();
+
+        assertThat(createReport.apply(repository).render()).isEqualTo(expected);
+    }
+
+    static Stream<Arguments> reportsWithAssemblingOrder() {
+        return Stream.of(
+                Arguments.of("Текст", TEXT, """
+                        ORD-1  PAID      65490.00 руб.
+                        ORD-2  NEW       650.00 руб.
+                        ORD-3  ASSEMBLING 700.00 руб.
+                        Заказов: 3, экспресс: 1, выручка: 66190.00 руб., крупнейший: ORD-1"""),
+                Arguments.of("CSV", CSV, """
+                        id;status;total_kopecks
+                        ORD-1;PAID;6549000
+                        ORD-2;NEW;65000
+                        ORD-3;ASSEMBLING;70000
+                        TOTAL;3;6619000
+                        """),
+                Arguments.of("HTML", HTML, """
+                        <table>
+                        <tr><th>id</th><th>status</th><th>total</th></tr>
+                        <tr><td>ORD-1</td><td>PAID</td><td>65490.00 руб.</td></tr>
+                        <tr><td>ORD-2</td><td>NEW</td><td>650.00 руб.</td></tr>
+                        <tr><td>ORD-3</td><td>ASSEMBLING</td><td>700.00 руб.</td></tr>
+                        <tr><td colspan="2">Заказов: 3, экспресс: 1, крупнейший: ORD-1</td><td>66190.00 руб.</td></tr>
+                        </table>
+                        """));
+    }
+
     @ParameterizedTest
     @MethodSource("reportFormats")
     void отчёт_совпадает_при_повторном_вызове(
@@ -99,24 +170,20 @@ class SalesReportTest {
     }
 
     static Stream<Arguments> reportFormats() {
-        Function<OrderRepository, SalesReport> html = HtmlSalesReport::new;
-        Function<OrderRepository, SalesReport> text = TextSalesReport::new;
-        Function<OrderRepository, SalesReport> csv = CsvSalesReport::new;
-
         return Stream.of(
-                Arguments.of("Текст", text, """
+                Arguments.of("Текст", TEXT, """
                         ORD-1  PAID      65490.00 руб.
                         ORD-2  NEW       650.00 руб.
                         ORD-3  SHIPPED   700.00 руб.
                         Заказов: 3, экспресс: 1, выручка: 66190.00 руб., крупнейший: ORD-1"""),
-                Arguments.of("CSV", csv, """
+                Arguments.of("CSV", CSV, """
                         id;status;total_kopecks
                         ORD-1;PAID;6549000
                         ORD-2;NEW;65000
                         ORD-3;SHIPPED;70000
                         TOTAL;3;6619000
                         """),
-                Arguments.of("HTML", html, """
+                Arguments.of("HTML", HTML, """
                         <table>
                         <tr><th>id</th><th>status</th><th>total</th></tr>
                         <tr><td>ORD-1</td><td>PAID</td><td>65490.00 руб.</td></tr>

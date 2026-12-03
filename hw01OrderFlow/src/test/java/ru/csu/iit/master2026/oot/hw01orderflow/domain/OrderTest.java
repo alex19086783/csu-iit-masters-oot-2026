@@ -127,6 +127,34 @@ class OrderTest {
     }
 
     @Test
+    void оплаченный_заказ_можно_отправить_после_сборки() {
+        var order = Order.builder().customer(customer).items(items).delivery(new CourierDelivery()).build(id);
+        order.pay();
+
+        order.assemble();
+
+        assertThat(order.status()).isEqualTo(OrderStatus.ASSEMBLING);
+        assertThat(order.status().paid()).isTrue();
+        assertThatThrownBy(order::assemble).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(order::pay).isInstanceOf(IllegalStateException.class);
+        assertThat(order.status()).isEqualTo(OrderStatus.ASSEMBLING);
+
+        order.ship();
+
+        assertThat(order.status()).isEqualTo(OrderStatus.SHIPPED);
+        assertThatThrownBy(order::assemble).isInstanceOf(IllegalStateException.class);
+        assertThat(order.status()).isEqualTo(OrderStatus.SHIPPED);
+    }
+
+    @Test
+    void неоплаченный_заказ_нельзя_собирать() {
+        var order = Order.builder().customer(customer).items(items).delivery(new CourierDelivery()).build(id);
+
+        assertThatThrownBy(order::assemble).isInstanceOf(IllegalStateException.class);
+        assertThat(order.status()).isEqualTo(OrderStatus.NEW);
+    }
+
+    @Test
     void неоплаченный_заказ_отправить_нельзя() {
         var order = Order.builder().customer(customer).items(items).delivery(new CourierDelivery()).build(id);
 
